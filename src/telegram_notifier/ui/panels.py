@@ -1,17 +1,21 @@
 """Form panels shared by the setup wizard and the Settings page."""
 from __future__ import annotations
 
+import threading
 import time
 
 import customtkinter as ctk
 
 from ..domain.errors import NotifierError, OllamaError, TelegramError
 from ..domain.models import Settings
+from ..domain.recommendation import is_installed, recommend
 from ..i18n import Translator
+from ..infrastructure import hardware, ollama_installer
 from ..infrastructure.ollama_client import OllamaClient
 from ..infrastructure.telegram_client import TelegramClient
+from ..services.setup_service import setup_ollama
 from . import theme
-from .components import (labeled_entry, muted, run_async, secondary_button, set_status,
+from .components import (Card, labeled_entry, muted, run_async, secondary_button, set_status,
                          status_line, primary_button)
 
 CONTEXT_CHOICES = ["2048", "4096", "8192", "16384", "32768"]
@@ -36,6 +40,7 @@ class OllamaPanel(ctk.CTkFrame):
         self._validated_for: tuple | None = (
             self._stamp_of(settings.ollama_url, settings.ollama_model, str(settings.context_tokens))
             if settings.validated_model and settings.validated_model == settings.ollama_model else None)
+        self._build_auto_setup()
         self.url = labeled_entry(self, tr.t("set.ollama_url"), settings.ollama_url)
         ctk.CTkLabel(self, text=tr.t("set.model"), font=theme.font(13, "bold")).pack(anchor="w", pady=(10, 0))
         row = ctk.CTkFrame(self, fg_color="transparent"); row.pack(anchor="w", pady=(4, 0))
@@ -54,6 +59,73 @@ class OllamaPanel(ctk.CTkFrame):
         self.bar = ctk.CTkProgressBar(self, mode="indeterminate", width=300)
         self.result = status_line(self); self.result.pack(anchor="w")
         self.refresh_models(silent=True)
+
+    # ---- automatic install --------------------------------------------------------
+    def _build_auto_setup(self) -> None:
+        self.hw = hardware.detect()
+        self.rec = recommend(self.hw)
+        self._cancel = threading.Event()
+        self._installing = False
+        card = Card(self); card.pack(fill="x", pady=(0, 6))
+        ctk.CTkLabel(card, text=self.tr.t("auto.title"), font=theme.font(14, "bold")
+                     ).pack(anchor="w", padx=14, pady=(10, 0))
+        gpu = f"GPU {self.hw.vram_gb:.0f} GB" if self.hw.vram_gb else self.tr.t("auto.no_gpu")
+        muted(card, self.tr.t("auto.hardware", ram=f"{self.hw.ram_gb:.1f}", gpu=gpu,
+                              disk=f"{self.hw.free_disk_gb:.0f}"), 520).pack(anchor="w", padx=14)
+        muted(card, self.tr.t("auto.recommended", model=self.rec.model, size=self.rec.download_gb),
+              520).pack(anchor="w", padx=14)
+        if self.rec.limited:
+            ctk.CTkLabel(card, text=self.tr.t("auto.limited"), text_color=theme.WARNING, wraplength=520,
+                         justify="left").pack(anchor="w", padx=14)
+        self.auto_btn = primary_button(card, self.tr.t("auto.button"), self.auto_setup, width=300)
+        self.auto_btn.pack(anchor="w", padx=14, pady=(8, 4))
+        self.auto_bar = ctk.CTkProgressBar(card, width=420)
+        self.auto_status = status_line(card); self.auto_status.pack(anchor="w", padx=14, pady=(0, 8))
+        self.bind("<Destroy>", lambda _e: self._cancel.set())
+
+    def auto_setup(self) -> None:
+        if self._installing:                              # second click = cancel
+            self._cancel.set()
+            return
+        self._installing = True
+        self._cancel = cancel = threading.Event()
+        url, rec, hw = self.url.get().strip(), self.rec, self.hw
+        live: list = ["start", 0, 0]
+        self.auto_btn.configure(text=self.tr.t("dlg.cancel"))
+        self.validate_btn.configure(state="disabled")
+        self.auto_bar.set(0)
+        self.auto_bar.pack(anchor="w", padx=14, pady=4, before=self.auto_status)
+
+        def work():
+            setup_ollama(url, rec, hw, lambda *p: live.__setitem__(slice(None), p), cancel.is_set)
+
+        def tick() -> None:
+            if not self._installing or not self.winfo_exists():
+                return
+            stage, got, total = live
+            text = self.tr.t("auto.stage." + stage)
+            if total:
+                self.auto_bar.set(got / total)
+                text += f"  {got / total:.0%}  ({got / 1e9:.2f} / {total / 1e9:.2f} GB)"
+            set_status(self.auto_status, text)
+            self.after(300, tick)
+
+        def done(_result, err):
+            self._installing = False
+            self.auto_bar.pack_forget()
+            self.auto_btn.configure(text=self.tr.t("auto.button"))
+            self.validate_btn.configure(state="normal")
+            if err:
+                set_status(self.auto_status, describe_error(self.tr, err), "error")
+                return
+            set_status(self.auto_status, self.tr.t("auto.done", model=rec.model), "ok")
+            self.model.set(rec.model)
+            self.ctx.set(str(rec.context_tokens))
+            self.refresh_models(silent=True)
+            self.validate()
+
+        run_async(self, work, done)
+        tick()
 
     # ---- validation state (derived: valid only for the exact url/model/context that was tested) -------
     @staticmethod

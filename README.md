@@ -146,7 +146,7 @@ git clone <url-do-repositorio> && cd Telegram-Notifier
 # Linux: sudo apt install python3-tk
 python run.py
 ```
-Requer Python ≥ 3.10 e `pip install -r requirements.txt` (única dependência de execução: [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter), para a interface moderna).
+Requer Python ≥ 3.10 e `pip install -r requirements.txt` (dependências: [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) e Pillow para a interface, e zstandard para descompactar o Ollama no Linux).
 
 ---
 
@@ -159,10 +159,22 @@ Na primeira execução o **assistente guiado** abre sozinho (depois: página **I
    2. Cole em *Token do bot* e clique **Testar Telegram**.
    3. **Descobrir seu chat ID:** envie `/start` ao seu bot e clique **Detectar meu chat** (ele preenche o ID). Use **Enviar mensagem de teste** para confirmar.
    > ⚠️ **“chat not found” / HTTP 400:** o `@usuário` de uma *pessoa* **não funciona** na API de bots — use o **chat ID numérico** (botão *Detectar meu chat*). Além disso, o bot só escreve para quem apertou **START**/enviou `/start` antes (senão: “bot can't initiate conversation”). O app traduz esses erros e diz o que fazer.
-2. **Ollama**
-   1. Instale: <https://ollama.com/download>
-   2. Baixe um modelo: `ollama pull llama3.2` (qualquer modelo de chat serve; modelos de código, como `qwen2.5-coder`, tendem a ir melhor na análise estática).
-   3. Escolha o modelo na lista (ordenada por tamanho; recomendado: `llama3.2`, cerca de 2 GB. Modelos de ~1 GB, como o `llama3.2:1b`, rodam em menos memória, mas nos testes quase não detectaram nada nos logs) e o **tamanho do contexto**; clique **Validar modelo**.
+2. **Ollama e modelo (instalação automática)** — o computador **não precisa ter nada instalado**:
+   1. Na etapa *Conectar o modelo de IA*, o app mostra a RAM, a GPU e o disco livre e recomenda um modelo.
+   2. Clique **Instalar Ollama e modelo recomendado**. O app baixa o Ollama (releases oficiais, conferidas por SHA-256), instala **sem senha de administrador**, inicia o servidor, baixa o modelo e valida. Há barra de progresso e botão de cancelar.
+
+   | Hardware detectado | Modelo | Contexto | Download do modelo |
+   |---|---|---|---|
+   | GPU NVIDIA com 12 GB ou mais | `qwen2.5:14b` | 8192 | ~9 GB |
+   | GPU NVIDIA de 8 GB, ou 16 GB de RAM ou mais | `qwen2.5:7b` | 8192 | ~4,7 GB |
+   | 6 a 15 GB de RAM | `llama3.2` | 4096 | ~2 GB |
+   | Menos de 6 GB de RAM | `llama3.2:1b` (detecta pouco) | 2048 | ~1,3 GB |
+
+   O Ollama em si soma cerca de 2 GB de download (mais depois de instalado; o app exige 8 GB livres além do modelo). No Linux fica em `~/.local/share/telegram-notifier/ollama`; no Windows é usado o instalador oficial (`OllamaSetup.exe`), em modo silencioso. Se o PC for reiniciado, o app religa o servidor ao abrir.
+
+   Sem interface: `telegram-notifier --setup-ollama` (ou `--setup-ollama <modelo>`).
+
+   **Manual (opcional):** instale de <https://ollama.com/download>, rode `ollama pull llama3.2`, escolha o modelo na lista e clique **Validar modelo**.
 3. **Idioma e aparência:** seletor **PT | EN** na barra lateral (muda na hora e fica salvo); tema claro/escuro/sistema em Configurações.
 
 **1. Idioma** — primeiro passo do assistente:

@@ -15,7 +15,7 @@ a = Analysis(
         (str(src / "telegram_notifier" / "resources" / "docker"), "telegram_notifier/resources/docker"),
         (str(src / "telegram_notifier" / "resources" / "tutorial"), "telegram_notifier/resources/tutorial"),
     ],
-    hiddenimports=["PIL._tkinter_finder"],
+    hiddenimports=["PIL._tkinter_finder", "zstandard"],
     excludes=["numpy", "matplotlib"],
 )
 pyz = PYZ(a.pure)

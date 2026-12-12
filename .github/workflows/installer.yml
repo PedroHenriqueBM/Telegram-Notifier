@@ -1,0 +1,45 @@
+name: Ollama auto-install check
+
+# Runs the built executable on clean Windows and Linux machines (no Ollama, no model)
+# and lets it install everything by itself.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/telegram_notifier/infrastructure/ollama_installer.py"
+      - "src/telegram_notifier/services/setup_service.py"
+      - ".github/workflows/installer.yml"
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install Tk (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+      - run: pip install -r requirements-dev.txt
+      - run: pyinstaller packaging/telegram-notifier.spec --noconfirm
+      - name: Install Ollama and a model with the executable (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ! command -v ollama
+          dist/telegram-notifier --setup-ollama llama3.2:1b
+      - name: Install Ollama and a model with the executable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command ollama -ErrorAction SilentlyContinue) { throw "runner already has Ollama" }
+          $p = Start-Process dist\telegram-notifier.exe -ArgumentList "--setup-ollama","llama3.2:1b" -PassThru
+          $null = $p.Handle
+          $p.WaitForExit()
+          Get-Content "$env:APPDATA\TelegramNotifier\setup-ollama.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "setup failed ($($p.ExitCode))" }

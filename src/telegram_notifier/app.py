@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import queue
 import sys
+import threading
 import time
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -12,7 +13,7 @@ from . import APP_NAME, __version__
 from .domain.errors import NotifierError, StateError
 from .domain.models import AppState, Item
 from .i18n import Translator
-from .infrastructure import diagnostics
+from .infrastructure import diagnostics, ollama_installer
 from .infrastructure.state_repository import StateRepository
 from .services.demo_service import export_demo_compose
 from .services.events import Event, EventKind
@@ -47,7 +48,21 @@ class AppController:
         self.window: MainWindow | None = None
 
     # ---- lifecycle -----------------------------------------------------------
+    def _start_local_ollama(self) -> None:
+        """After a reboot nothing serves the Ollama we installed: start it quietly in the background."""
+        url = self.state.settings.ollama_url
+
+        def work() -> None:
+            try:
+                if ollama_installer.is_local(url) and ollama_installer.find_binary():
+                    ollama_installer.ensure_running(url)
+            except (NotifierError, OSError):
+                pass      # the model check before each job reports the problem to the user
+
+        threading.Thread(target=work, daemon=True).start()
+
     def run(self) -> None:
+        self._start_local_ollama()
         self.window = MainWindow(self)
         tk_safety.install(self.window)
         self.window.report_callback_exception = sys.excepthook
