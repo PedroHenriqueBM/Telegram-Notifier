@@ -78,9 +78,9 @@ class OllamaPanel(ctk.CTkFrame):
             ctk.CTkLabel(card, text=self.tr.t("auto.limited"), text_color=theme.WARNING, wraplength=520,
                          justify="left").pack(anchor="w", padx=14)
         self.auto_btn = primary_button(card, self.tr.t("auto.button"), self.auto_setup, width=300)
-        self.auto_btn.pack(anchor="w", padx=14, pady=(8, 4))
+        self.auto_btn.pack(anchor="w", padx=14, pady=(8, 12))
         self.auto_bar = ctk.CTkProgressBar(card, width=420)
-        self.auto_status = status_line(card); self.auto_status.pack(anchor="w", padx=14, pady=(0, 8))
+        self.auto_status = status_line(card)        # shown only once the install starts
         self.bind("<Destroy>", lambda _e: self._cancel.set())
 
     def auto_setup(self) -> None:
@@ -94,7 +94,8 @@ class OllamaPanel(ctk.CTkFrame):
         self.auto_btn.configure(text=self.tr.t("dlg.cancel"))
         self.validate_btn.configure(state="disabled")
         self.auto_bar.set(0)
-        self.auto_bar.pack(anchor="w", padx=14, pady=4, before=self.auto_status)
+        self.auto_bar.pack(anchor="w", padx=14, pady=4)
+        self.auto_status.pack(anchor="w", padx=14, pady=(0, 8))
 
         def work():
             setup_ollama(url, rec, hw, lambda *p: live.__setitem__(slice(None), p), cancel.is_set)
