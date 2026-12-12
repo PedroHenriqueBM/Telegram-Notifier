@@ -1,0 +1,73 @@
+name: Build & Release
+
+# Publishes a GitHub Release with Windows + Linux executables whenever a version tag is pushed:
+#   git tag v1.0.0 && git push origin v1.0.0
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:      # manual dry-run: builds artifacts but does not publish a release
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y python3-tk
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-22.04      # older glibc => runs on more Linux distros
+            asset: telegram-notifier-linux-x86_64
+            exe: telegram-notifier
+          - os: windows-latest
+            asset: telegram-notifier-windows-x86_64.exe
+            exe: telegram-notifier.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install Tk (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk
+      - run: pip install -r requirements-dev.txt
+      - run: pyinstaller packaging/telegram-notifier.spec --noconfirm
+      - name: Smoke-test the frozen executable (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y xvfb && xvfb-run -a dist/telegram-notifier --selftest
+      - name: Smoke-test the frozen executable (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\telegram-notifier.exe -ArgumentList "--selftest" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "selftest failed ($($p.ExitCode))" }
+      - name: Rename artifact
+        shell: bash
+        run: mv "dist/${{ matrix.exe }}" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -1,0 +1,98 @@
+# Telegram Notifier - demo environment
+# Simulates an application that keeps writing logs AND a small insecure project,
+# so you can demonstrate log monitoring and static analysis.
+#
+#   mkdir -p demo/logs demo/project
+#   docker compose up -d
+#
+# Then, in Telegram Notifier, create an item pointing to:
+#   Log folder     -> <this folder>/demo/logs
+#   Project folder -> <this folder>/demo/project
+# Everything in here is FAKE and intentionally insecure. Never deploy it.
+
+services:
+  seed-project:
+    image: python:3.12-alpine
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./demo/project:/project
+    restart: "no"
+    command:
+      - python
+      - -c
+      - |
+        import pathlib
+        root = pathlib.Path("/project")
+        (root / "app.py").write_text('''
+        import hashlib, sqlite3
+        from flask import Flask, request
+
+        app = Flask(__name__)
+        SECRET_KEY = "demo-super-secret-key-123"
+        DB_PASSWORD = "admin123"
+
+        @app.route("/login", methods=["POST"])
+        def login():
+            user = request.form["user"]
+            pwd = hashlib.md5(request.form["password"].encode()).hexdigest()
+            conn = sqlite3.connect("users.db")
+            row = conn.execute("SELECT * FROM users WHERE name='" + user + "' AND pwd='" + pwd + "'").fetchone()
+            return "ok" if row else "denied"
+
+        @app.route("/admin/delete_user")
+        def delete_user():
+            # no authentication or authorization check
+            sqlite3.connect("users.db").execute("DELETE FROM users WHERE id=" + request.args["id"])
+            return "deleted"
+
+        if __name__ == "__main__":
+            app.run(host="0.0.0.0", debug=True)
+        ''')
+        (root / "config.js").write_text('''
+        const API_KEY = "DEMO_FAKE_KEY_0000000000000000";
+        export function showComment(c) {
+          document.getElementById("comments").innerHTML = c.text;   // XSS
+        }
+        ''')
+        (root / "README.txt").write_text("Intentionally vulnerable demo project.\n")
+        print("demo project created")
+
+  fake-app:
+    image: python:3.12-alpine
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./demo/logs:/logs
+    restart: unless-stopped
+    command:
+      - python
+      - -u
+      - -c
+      - |
+        import random, time, datetime
+        ips = ["10.0.0.5", "10.0.0.8", "172.16.3.4", "203.0.113.66"]
+        normal = [
+            ("INFO", "GET /home 200 12ms"),
+            ("INFO", "GET /products?id=42 200 30ms"),
+            ("INFO", "POST /cart 201 45ms"),
+            ("INFO", "User alice logged in"),
+        ]
+        suspicious = [
+            ("WARN", "Failed login for user admin (wrong password)"),
+            ("WARN", "Failed login for user root (wrong password)"),
+            ("ERROR", "GET /products?id=1' OR '1'='1 500 SQL syntax error near OR"),
+            ("WARN", "GET /search?q=<script>alert(1)</script> 200"),
+            ("ERROR", "Database connection refused: too many connections"),
+            ("ERROR", "Unhandled exception: Traceback (most recent call last): KeyError 'user'"),
+            ("WARN", "GET /../../etc/passwd 400 path traversal attempt"),
+            ("CRITICAL", "Disk usage at 97% on /var/lib/data"),
+        ]
+        with open("/logs/app.log", "a", buffering=1) as log:
+            n = 0
+            while True:
+                n += 1
+                level, msg = random.choice(suspicious if n % 6 == 0 else normal)
+                if level == "WARN" and "Failed login" in msg and n % 12 == 0:
+                    for _ in range(5):  # brute-force burst
+                        log.write("%s WARN [%s] %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"), "203.0.113.66", msg))
+                log.write("%s %s [%s] %s\n" % (datetime.datetime.now().isoformat(timespec="seconds"), level, random.choice(ips), msg))
+                time.sleep(random.uniform(1, 3))

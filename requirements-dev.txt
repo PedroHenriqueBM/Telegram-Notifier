@@ -1,0 +1,5 @@
+pytest>=8
+PyYAML>=6        # tests validate the demo docker-compose.yml
+customtkinter>=5.2
+Pillow>=10
+pyinstaller>=6
